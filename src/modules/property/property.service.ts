@@ -1,6 +1,7 @@
 import { Role } from '@prisma/client';
 import httpStatus from 'http-status';
 import { prisma } from '../../lib/prisma';
+import { cacheGet, cacheSet, cacheInvalidatePattern } from '../../lib/redis';
 
 type ActorContext = {
   id: string;
@@ -8,6 +9,15 @@ type ActorContext = {
 };
 
 const ALLOWED_SORT_FIELDS = new Set(['createdAt', 'price', 'floorArea', 'bedrooms']);
+const PROPERTY_LIST_CACHE_PREFIX = 'properties:list:';
+const PROPERTY_LIST_TTL_SECONDS = 60;
+
+const buildListCacheKey = (filters: Record<string, unknown>): string => {
+  const sortedEntries = Object.entries(filters)
+    .filter(([, value]) => value !== undefined && value !== '' && value !== 'all')
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `${PROPERTY_LIST_CACHE_PREFIX}${JSON.stringify(sortedEntries)}`;
+};
 
 const createHttpError = (statusCode: number, message: string) => {
   return Object.assign(new Error(message), { statusCode });
@@ -48,10 +58,18 @@ const createProperty = async (landlordId: string, payload: any) => {
       },
     },
   });
+
+  await cacheInvalidatePattern(`${PROPERTY_LIST_CACHE_PREFIX}*`);
   return result;
 };
 
 const getAllProperties = async (filters: any) => {
+  const cacheKey = buildListCacheKey(filters || {});
+  const cached = await cacheGet<any[]>(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const {
     location,
     searchTerm,
@@ -174,6 +192,7 @@ const getAllProperties = async (filters: any) => {
     return { ...rest, averageRating };
   });
 
+  await cacheSet(cacheKey, propertiesWithRatings, PROPERTY_LIST_TTL_SECONDS);
   return propertiesWithRatings;
 };
 
@@ -207,13 +226,15 @@ const updateProperty = async (id: string, payload: any, actor: ActorContext) => 
     where: { id },
     data: updateData,
   });
+
+  await cacheInvalidatePattern(`${PROPERTY_LIST_CACHE_PREFIX}*`);
   return result;
 };
 
 const deleteProperty = async (id: string, actor: ActorContext) => {
   await assertPropertyOwnership(id, actor);
 
-  return await prisma.$transaction(async (tx) => {
+  const deleted = await prisma.$transaction(async (tx) => {
     const rentalRequests = await tx.rentalRequest.findMany({
       where: { propertyId: id },
       select: { id: true },
@@ -235,6 +256,9 @@ const deleteProperty = async (id: string, actor: ActorContext) => {
       where: { id },
     });
   });
+
+  await cacheInvalidatePattern(`${PROPERTY_LIST_CACHE_PREFIX}*`);
+  return deleted;
 };
 
 export const PropertyService = {
