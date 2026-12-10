@@ -7,9 +7,9 @@ import { PropertyService } from './property.service';
 const parsePropertyData = (data: any) => {
   const parsedData = { ...data };
   const numericFields = ['price', 'floorArea', 'bedrooms', 'bathrooms', 'balcony', 'serviceCharge', 'lat', 'lng'];
-  
+
   numericFields.forEach((field) => {
-    if (parsedData[field] !== undefined && parsedData[field] !== null && parsedData[field] !== "") {
+    if (parsedData[field] !== undefined && parsedData[field] !== null && parsedData[field] !== '') {
       parsedData[field] = Number(parsedData[field]);
     }
   });
@@ -17,7 +17,7 @@ const parsePropertyData = (data: any) => {
   if (typeof parsedData.rentNegotiable === 'string') {
     parsedData.rentNegotiable = parsedData.rentNegotiable === 'true';
   }
-  
+
   if (typeof parsedData.isAvailable === 'string') {
     parsedData.isAvailable = parsedData.isAvailable === 'true';
   }
@@ -36,10 +36,18 @@ const uploadToImgBB = async (buffer: Buffer) => {
   return data.data.display_url;
 };
 
+const getActor = (req: Request) => {
+  const user = (req as any).user;
+  return {
+    id: String(user?.userId || user?.id || ''),
+    role: String(user?.role || ''),
+  };
+};
+
 const createProperty = catchAsync(async (req: Request, res: Response) => {
-  const user = (req as any).user; 
+  const actor = getActor(req);
   const parsedBody = parsePropertyData(req.body);
-  
+
   if (req.files && Array.isArray(req.files)) {
     const mainImageFile = req.files.find((f: any) => f.fieldname === 'image');
     const additionalImageFiles = req.files.filter((f: any) => f.fieldname === 'images');
@@ -55,7 +63,7 @@ const createProperty = catchAsync(async (req: Request, res: Response) => {
     }
   }
 
-  const result = await PropertyService.createProperty(user.id, parsedBody);
+  const result = await PropertyService.createProperty(actor.id, parsedBody);
 
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
@@ -66,7 +74,7 @@ const createProperty = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getAllProperties = catchAsync(async (req: Request, res: Response) => {
-  let queryParams = { ...req.query };
+  const queryParams = { ...req.query };
 
   const result = await PropertyService.getAllProperties(queryParams);
 
@@ -79,7 +87,7 @@ const getAllProperties = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getPropertyById = catchAsync(async (req: Request, res: Response) => {
-  const id = req.params.id as string; 
+  const id = req.params.id as string;
   const result = await PropertyService.getPropertyById(id);
 
   sendResponse(res, {
@@ -92,6 +100,7 @@ const getPropertyById = catchAsync(async (req: Request, res: Response) => {
 
 const updateProperty = catchAsync(async (req: Request, res: Response) => {
   const id = req.params.id as string;
+  const actor = getActor(req);
   const parsedBody = parsePropertyData(req.body);
 
   if (req.files && Array.isArray(req.files)) {
@@ -109,7 +118,7 @@ const updateProperty = catchAsync(async (req: Request, res: Response) => {
     }
   }
 
-  const result = await PropertyService.updateProperty(id, parsedBody);
+  const result = await PropertyService.updateProperty(id, parsedBody, actor);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -121,7 +130,8 @@ const updateProperty = catchAsync(async (req: Request, res: Response) => {
 
 const deleteProperty = catchAsync(async (req: Request, res: Response) => {
   const id = req.params.id as string;
-  const result = await PropertyService.deleteProperty(id);
+  const actor = getActor(req);
+  const result = await PropertyService.deleteProperty(id, actor);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -136,5 +146,5 @@ export const PropertyController = {
   getAllProperties,
   getPropertyById,
   updateProperty,
-  deleteProperty
+  deleteProperty,
 };

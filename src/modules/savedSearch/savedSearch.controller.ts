@@ -4,14 +4,18 @@ import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { SavedSearchService } from './savedSearch.service';
 
-const createSavedSearch = catchAsync(async (req: Request, res: Response) => {
+const getActor = (req: Request) => {
   const user = (req as any).user;
-  const payload = { ...req.body };
-  
-  if (user?.userId || user?.id) {
-    payload.userId = user.userId || user.id;
-  }
-  
+  return {
+    id: String(user?.userId || user?.id || ''),
+    role: String(user?.role || ''),
+  };
+};
+
+const createSavedSearch = catchAsync(async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  const payload = { ...req.body, userId: actor.id };
+
   const result = await SavedSearchService.createSavedSearchIntoDB(payload);
 
   sendResponse(res, {
@@ -23,12 +27,9 @@ const createSavedSearch = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getAllSavedSearches = catchAsync(async (req: Request, res: Response) => {
-  const user = (req as any).user;
-  const rawUserId = user?.userId || user?.id || req.query.userId || req.body.userId;
-  const userId = Array.isArray(rawUserId) ? rawUserId[0] : String(rawUserId || '');
-  const role = user?.role;
-  
-  const result = await SavedSearchService.getAllSavedSearchesFromDB(userId as string, role);
+  const actor = getActor(req);
+
+  const result = await SavedSearchService.getAllSavedSearchesFromDB(actor.id, actor.role);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -41,8 +42,9 @@ const getAllSavedSearches = catchAsync(async (req: Request, res: Response) => {
 const deleteSavedSearch = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
   const targetId = Array.isArray(id) ? id[0] : String(id || '');
-  
-  const result = await SavedSearchService.deleteSavedSearchFromDB(targetId);
+  const actor = getActor(req);
+
+  const result = await SavedSearchService.deleteSavedSearchFromDB(targetId, actor.id, actor.role);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -55,5 +57,5 @@ const deleteSavedSearch = catchAsync(async (req: Request, res: Response) => {
 export const SavedSearchController = {
   createSavedSearch,
   getAllSavedSearches,
-  deleteSavedSearch
+  deleteSavedSearch,
 };

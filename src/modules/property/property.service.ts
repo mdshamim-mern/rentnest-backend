@@ -1,4 +1,30 @@
+import { Role } from '@prisma/client';
+import httpStatus from 'http-status';
 import { prisma } from '../../lib/prisma';
+
+type ActorContext = {
+  id: string;
+  role: string;
+};
+
+const createHttpError = (statusCode: number, message: string) => {
+  return Object.assign(new Error(message), { statusCode });
+};
+
+const assertPropertyOwnership = async (propertyId: string, actor: ActorContext) => {
+  const existing = await prisma.property.findUnique({
+    where: { id: propertyId },
+    select: { id: true, landlordId: true },
+  });
+
+  if (!existing) {
+    throw createHttpError(httpStatus.NOT_FOUND, 'Property not found');
+  }
+
+  if (actor.role !== Role.ADMIN && existing.landlordId !== actor.id) {
+    throw createHttpError(httpStatus.FORBIDDEN, 'Forbidden: you do not own this property');
+  }
+};
 
 const createProperty = async (landlordId: string, payload: any) => {
   const { categoryId, ...propertyData } = payload;
@@ -7,41 +33,41 @@ const createProperty = async (landlordId: string, payload: any) => {
     data: {
       ...propertyData,
       landlord: {
-        connect: { id: landlordId }
+        connect: { id: landlordId },
       },
       category: {
-        connect: { id: categoryId }
-      }
+        connect: { id: categoryId },
+      },
     },
     include: {
       category: true,
       landlord: {
-        select: { id: true, name: true, email: true, phone: true, whatsapp: true, profile: true }
-      }
-    }
+        select: { id: true, name: true, email: true, phone: true, whatsapp: true, profile: true },
+      },
+    },
   });
   return result;
 };
 
 const getAllProperties = async (filters: any) => {
-  const { location, searchTerm, searchMode, minPrice, maxPrice, categoryId, propertyType, minArea, maxArea, beds, baths, amenities, rentFor, furnished, landlordId } = filters;
+  const { location, searchTerm, minPrice, maxPrice, categoryId, propertyType, minArea, maxArea, beds, baths, amenities, rentFor, furnished, landlordId } = filters;
   const whereConditions: any = {};
 
   if (landlordId) {
     whereConditions.landlordId = landlordId;
   }
 
-  if (location && location !== "all") {
+  if (location && location !== 'all') {
     whereConditions.location = { contains: location, mode: 'insensitive' };
   }
 
   if (searchTerm) {
     whereConditions.OR = [
       { title: { contains: searchTerm, mode: 'insensitive' } },
-      { location: { contains: searchTerm, mode: 'insensitive' } }
+      { location: { contains: searchTerm, mode: 'insensitive' } },
     ];
   }
-  
+
   if (minPrice || maxPrice) {
     whereConditions.price = {};
     if (minPrice) whereConditions.price.gte = Number(minPrice);
@@ -57,7 +83,7 @@ const getAllProperties = async (filters: any) => {
   if (categoryId && categoryId !== 'all') {
     whereConditions.categoryId = categoryId;
   }
-  
+
   if (propertyType && propertyType !== 'all') {
     whereConditions.propertyType = propertyType;
   }
@@ -86,7 +112,7 @@ const getAllProperties = async (filters: any) => {
       whereConditions.amenities = { hasEvery: amenitiesArray };
     }
   }
-  
+
   if (rentFor && rentFor !== 'all') {
     whereConditions.rentFor = { has: rentFor };
   }
@@ -100,10 +126,10 @@ const getAllProperties = async (filters: any) => {
     include: {
       category: true,
       landlord: {
-        select: { id: true, name: true, email: true, phone: true, whatsapp: true, profile: true }
+        select: { id: true, name: true, email: true, phone: true, whatsapp: true, profile: true },
       },
-      reviews: { select: { rating: true } }
-    }
+      reviews: { select: { rating: true } },
+    },
   });
 
   const propertiesWithRatings = properties.map((property) => {
@@ -125,22 +151,23 @@ const getPropertyById = async (id: string) => {
     include: {
       category: true,
       landlord: {
-        select: { id: true, name: true, email: true, phone: true, whatsapp: true, profile: true }
+        select: { id: true, name: true, email: true, phone: true, whatsapp: true, profile: true },
       },
-      reviews: true 
-    }
+      reviews: true,
+    },
   });
   return result;
 };
 
-const updateProperty = async (id: string, payload: any) => {
+const updateProperty = async (id: string, payload: any, actor: ActorContext) => {
+  await assertPropertyOwnership(id, actor);
+
   const { categoryId, ...propertyData } = payload;
-  
   const updateData: any = { ...propertyData };
-  
+
   if (categoryId) {
     updateData.category = {
-      connect: { id: categoryId }
+      connect: { id: categoryId },
     };
   }
 
@@ -151,32 +178,30 @@ const updateProperty = async (id: string, payload: any) => {
   return result;
 };
 
-const deleteProperty = async (id: string) => {
-  try {
-    const rentalRequests = await prisma.rentalRequest.findMany({
-      where: { propertyId: id }
+const deleteProperty = async (id: string, actor: ActorContext) => {
+  await assertPropertyOwnership(id, actor);
+
+  const rentalRequests = await prisma.rentalRequest.findMany({
+    where: { propertyId: id },
+  });
+
+  const requestIds = rentalRequests.map((req) => req.id);
+
+  if (requestIds.length > 0) {
+    await prisma.payment.deleteMany({
+      where: { rentalRequestId: { in: requestIds } },
     });
-    
-    const requestIds = rentalRequests.map(req => req.id);
-
-    if (requestIds.length > 0) {
-      await prisma.payment.deleteMany({
-        where: { rentalRequestId: { in: requestIds } }
-      });
-    }
-
-    await prisma.review.deleteMany({ where: { propertyId: id } });
-    await prisma.tourRequest.deleteMany({ where: { propertyId: id } });
-    await prisma.rentalRequest.deleteMany({ where: { propertyId: id } });
-
-    const result = await prisma.property.delete({
-      where: { id }
-    });
-    
-    return result;
-  } catch (error) {
-    throw error;
   }
+
+  await prisma.review.deleteMany({ where: { propertyId: id } });
+  await prisma.tourRequest.deleteMany({ where: { propertyId: id } });
+  await prisma.rentalRequest.deleteMany({ where: { propertyId: id } });
+
+  const result = await prisma.property.delete({
+    where: { id },
+  });
+
+  return result;
 };
 
 export const PropertyService = {
@@ -184,5 +209,5 @@ export const PropertyService = {
   getAllProperties,
   getPropertyById,
   updateProperty,
-  deleteProperty
+  deleteProperty,
 };
