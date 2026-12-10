@@ -1,5 +1,7 @@
-import { prisma } from '../../lib/prisma';
+import { Role } from '@prisma/client';
+import httpStatus from 'http-status';
 import bcrypt from 'bcrypt';
+import { prisma } from '../../lib/prisma';
 
 const getProfile = async (userId: string) => {
   const user = await prisma.user.findUnique({
@@ -8,7 +10,7 @@ const getProfile = async (userId: string) => {
   });
 
   if (!user) {
-    throw new Error('User not found!');
+    throw Object.assign(new Error('User not found!'), { statusCode: httpStatus.NOT_FOUND });
   }
 
   const { password, ...userWithoutPassword } = user;
@@ -16,16 +18,16 @@ const getProfile = async (userId: string) => {
 };
 
 const getAdminInfo = async () => {
+  const configuredEmail = process.env.ADMIN_SUPPORT_EMAIL?.trim();
   const admin = await prisma.user.findFirst({
-    where: { 
-      role: 'ADMIN',
-      email: 'mdshamim.mern@gmail.com'
-    },
+    where: configuredEmail
+      ? { role: Role.ADMIN, email: configuredEmail }
+      : { role: Role.ADMIN },
     include: { profile: true },
   });
 
   if (!admin) {
-    throw new Error('Admin not found!');
+    throw Object.assign(new Error('Admin not found!'), { statusCode: httpStatus.NOT_FOUND });
   }
 
   const { password, ...adminWithoutPassword } = admin;
@@ -39,7 +41,7 @@ const updateProfile = async (userId: string, payload: any) => {
   if (name) userUpdateData.name = name;
   if (phone !== undefined) userUpdateData.phone = phone;
   if (whatsapp !== undefined) userUpdateData.whatsapp = whatsapp;
-  
+
   if (password) {
     userUpdateData.password = await bcrypt.hash(password, 12);
   }
@@ -51,7 +53,13 @@ const updateProfile = async (userId: string, payload: any) => {
     });
   }
 
-  if (bio !== undefined || photo !== undefined || address !== undefined || emailSupportText !== undefined || phoneSupportText !== undefined) {
+  if (
+    bio !== undefined ||
+    photo !== undefined ||
+    address !== undefined ||
+    emailSupportText !== undefined ||
+    phoneSupportText !== undefined
+  ) {
     await prisma.profile.upsert({
       where: { userId },
       update: {
@@ -78,7 +86,7 @@ const updateProfile = async (userId: string, payload: any) => {
   });
 
   if (!updatedUser) {
-    throw new Error('Update failed');
+    throw Object.assign(new Error('Update failed'), { statusCode: httpStatus.NOT_FOUND });
   }
 
   const { password: _, ...userWithoutPassword } = updatedUser;

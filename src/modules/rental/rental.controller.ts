@@ -4,10 +4,18 @@ import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { RentalService } from './rental.service';
 
-const createRentalRequest = catchAsync(async (req: Request, res: Response) => {
-  const user = (req as any).user; 
+const getActor = (req: Request) => {
+  const user = (req as any).user;
+  return {
+    id: String(user?.userId || user?.id || ''),
+    role: String(user?.role || ''),
+  };
+};
 
-  const result = await RentalService.createRentalRequest(user.id, req.body);
+const createRentalRequest = catchAsync(async (req: Request, res: Response) => {
+  const actor = getActor(req);
+
+  const result = await RentalService.createRentalRequest(actor.id, req.body);
 
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
@@ -17,7 +25,7 @@ const createRentalRequest = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-const getAllRentalRequests = catchAsync(async (req: Request, res: Response) => {
+const getAllRentalRequests = catchAsync(async (_req: Request, res: Response) => {
   const result = await RentalService.getAllRentalRequests();
 
   sendResponse(res, {
@@ -29,8 +37,8 @@ const getAllRentalRequests = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getMyRentals = catchAsync(async (req: Request, res: Response) => {
-  const tenantId = (req as any).user.id;
-  const result = await RentalService.getMyRentals(tenantId);
+  const actor = getActor(req);
+  const result = await RentalService.getMyRentals(actor.id);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -41,9 +49,9 @@ const getMyRentals = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getRentalById = catchAsync(async (req: Request, res: Response) => {
-  const tenantId = (req as any).user.id;
+  const actor = getActor(req);
   const id = req.params.id as string;
-  const result = await RentalService.getRentalById(id, tenantId);
+  const result = await RentalService.getRentalById(id, actor.id);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -56,7 +64,8 @@ const getRentalById = catchAsync(async (req: Request, res: Response) => {
 const updateRentalRequestStatus = catchAsync(async (req: Request, res: Response) => {
   const id = req.params.id as string;
   const { status } = req.body;
-  const result = await RentalService.updateRentalRequestStatus(id, status);
+  const actor = getActor(req);
+  const result = await RentalService.updateRentalRequestStatus(id, status, actor);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -66,10 +75,10 @@ const updateRentalRequestStatus = catchAsync(async (req: Request, res: Response)
   });
 });
 
-export const RentalController = { 
-  createRentalRequest, 
+export const RentalController = {
+  createRentalRequest,
   getAllRentalRequests,
   getMyRentals,
   getRentalById,
-  updateRentalRequestStatus 
+  updateRentalRequestStatus,
 };
