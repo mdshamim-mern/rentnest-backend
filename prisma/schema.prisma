@@ -86,6 +86,12 @@ model Property {
   isAvailable    Boolean         @default(true)
   lat            Float?
   lng            Float?
+
+  @@index([location])
+  @@index([price])
+  @@index([categoryId])
+  @@index([landlordId])
+  @@index([isAvailable, createdAt])
 }
 
 model Category {
@@ -95,16 +101,19 @@ model Category {
 }
 
 model RentalRequest {
-  id         String   @id @default(uuid())
+  id         String    @id @default(uuid())
   tenantId   String
-  tenant     User     @relation(fields: [tenantId], references: [id])
+  tenant     User      @relation(fields: [tenantId], references: [id])
   propertyId String
-  property   Property @relation(fields: [propertyId], references: [id])
+  property   Property  @relation(fields: [propertyId], references: [id])
   startDate  DateTime
   endDate    DateTime
-  status     Status   @default(PENDING)
+  status     Status    @default(PENDING)
   payments   Payment[]
-  createdAt  DateTime @default(now())
+  createdAt  DateTime  @default(now())
+
+  @@index([propertyId, status])
+  @@index([tenantId])
 }
 
 model TourRequest {
@@ -115,6 +124,9 @@ model TourRequest {
   property   Property @relation(fields: [propertyId], references: [id])
   status     Status   @default(PENDING)
   createdAt  DateTime @default(now())
+
+  @@index([propertyId])
+  @@index([tenantId])
 }
 
 enum Status {
@@ -133,6 +145,8 @@ model Payment {
   amount          Float
   status          String
   paidAt          DateTime      @default(now())
+
+  @@index([rentalRequestId])
 }
 
 model Review {
@@ -144,6 +158,8 @@ model Review {
   propertyId String
   property   Property @relation(fields: [propertyId], references: [id])
   createdAt  DateTime @default(now())
+
+  @@index([propertyId])
 }
 
 model ContactMessage {
@@ -174,4 +190,6 @@ model SavedSearch {
   furnished        String?
   amenities        String?
   createdAt        DateTime @default(now())
+
+  @@index([userId])
 }

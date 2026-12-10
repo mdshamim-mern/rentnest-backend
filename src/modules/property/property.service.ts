@@ -7,6 +7,8 @@ type ActorContext = {
   role: string;
 };
 
+const ALLOWED_SORT_FIELDS = new Set(['createdAt', 'price', 'floorArea', 'bedrooms']);
+
 const createHttpError = (statusCode: number, message: string) => {
   return Object.assign(new Error(message), { statusCode });
 };
@@ -50,7 +52,27 @@ const createProperty = async (landlordId: string, payload: any) => {
 };
 
 const getAllProperties = async (filters: any) => {
-  const { location, searchTerm, minPrice, maxPrice, categoryId, propertyType, minArea, maxArea, beds, baths, amenities, rentFor, furnished, landlordId } = filters;
+  const {
+    location,
+    searchTerm,
+    minPrice,
+    maxPrice,
+    categoryId,
+    propertyType,
+    minArea,
+    maxArea,
+    beds,
+    baths,
+    amenities,
+    rentFor,
+    furnished,
+    landlordId,
+    page,
+    limit,
+    sortBy,
+    sortOrder,
+  } = filters;
+
   const whereConditions: any = {};
 
   if (landlordId) {
@@ -91,23 +113,23 @@ const getAllProperties = async (filters: any) => {
   if (beds && beds !== 'all') {
     if (beds === 'studio') {
       whereConditions.bedrooms = 0;
-    } else if (beds.includes('+')) {
-      whereConditions.bedrooms = { gte: Number(beds.replace('+', '')) };
+    } else if (String(beds).includes('+')) {
+      whereConditions.bedrooms = { gte: Number(String(beds).replace('+', '')) };
     } else {
       whereConditions.bedrooms = Number(beds);
     }
   }
 
   if (baths && baths !== 'all') {
-    if (baths.includes('+')) {
-      whereConditions.bathrooms = { gte: Number(baths.replace('+', '')) };
+    if (String(baths).includes('+')) {
+      whereConditions.bathrooms = { gte: Number(String(baths).replace('+', '')) };
     } else {
       whereConditions.bathrooms = Number(baths);
     }
   }
 
   if (amenities) {
-    const amenitiesArray = Array.isArray(amenities) ? amenities : amenities.split(',');
+    const amenitiesArray = Array.isArray(amenities) ? amenities : String(amenities).split(',');
     if (amenitiesArray.length > 0) {
       whereConditions.amenities = { hasEvery: amenitiesArray };
     }
@@ -121,8 +143,18 @@ const getAllProperties = async (filters: any) => {
     whereConditions.furnished = furnished;
   }
 
+  const parsedPage = Math.max(1, Number(page) || 1);
+  const parsedLimit = Math.min(100, Math.max(1, Number(limit) || 50));
+  const skip = (parsedPage - 1) * parsedLimit;
+
+  const orderField = ALLOWED_SORT_FIELDS.has(String(sortBy)) ? String(sortBy) : 'createdAt';
+  const orderDirection = sortOrder === 'asc' ? 'asc' : 'desc';
+
   const properties = await prisma.property.findMany({
     where: whereConditions,
+    skip,
+    take: parsedLimit,
+    orderBy: { [orderField]: orderDirection },
     include: {
       category: true,
       landlord: {
@@ -181,27 +213,28 @@ const updateProperty = async (id: string, payload: any, actor: ActorContext) => 
 const deleteProperty = async (id: string, actor: ActorContext) => {
   await assertPropertyOwnership(id, actor);
 
-  const rentalRequests = await prisma.rentalRequest.findMany({
-    where: { propertyId: id },
-  });
-
-  const requestIds = rentalRequests.map((req) => req.id);
-
-  if (requestIds.length > 0) {
-    await prisma.payment.deleteMany({
-      where: { rentalRequestId: { in: requestIds } },
+  return await prisma.$transaction(async (tx) => {
+    const rentalRequests = await tx.rentalRequest.findMany({
+      where: { propertyId: id },
+      select: { id: true },
     });
-  }
 
-  await prisma.review.deleteMany({ where: { propertyId: id } });
-  await prisma.tourRequest.deleteMany({ where: { propertyId: id } });
-  await prisma.rentalRequest.deleteMany({ where: { propertyId: id } });
+    const requestIds = rentalRequests.map((req) => req.id);
 
-  const result = await prisma.property.delete({
-    where: { id },
+    if (requestIds.length > 0) {
+      await tx.payment.deleteMany({
+        where: { rentalRequestId: { in: requestIds } },
+      });
+    }
+
+    await tx.review.deleteMany({ where: { propertyId: id } });
+    await tx.tourRequest.deleteMany({ where: { propertyId: id } });
+    await tx.rentalRequest.deleteMany({ where: { propertyId: id } });
+
+    return await tx.property.delete({
+      where: { id },
+    });
   });
-
-  return result;
 };
 
 export const PropertyService = {
