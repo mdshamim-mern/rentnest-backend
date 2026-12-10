@@ -9,6 +9,7 @@ import globalErrorHandler from './middlewares/globalErrorHandler';
 import { adminDemo } from './middlewares/adminDemo';
 import { auth } from './middlewares/auth';
 import { imageFileFilter, MAX_UPLOAD_SIZE_BYTES } from './middlewares/upload';
+import { PaymentController } from './modules/payment/payment.controller';
 
 const app: Application = express();
 
@@ -45,6 +46,12 @@ app.use(
     },
     credentials: true,
   })
+);
+
+app.post(
+  '/api/payments/webhook',
+  express.raw({ type: 'application/json' }),
+  PaymentController.handleWebhook
 );
 
 app.use(express.json({ limit: '1mb' }));

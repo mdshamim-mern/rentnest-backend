@@ -4,22 +4,24 @@ import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { PaymentService } from './payment.service';
 
-const createPaymentSession = catchAsync(async (req: Request, res: Response) => {
-  const amount = req.body.amount || req.body.price || req.body.totalAmount;
-  const serviceCharge = req.body.serviceCharge || 0;
-  const rentalRequestId = req.body.rentalRequestId;
-  const frontendUrl = req.headers.origin || 'http://localhost:3000';
+const getActorId = (req: Request) => {
+  const user = (req as any).user;
+  return String(user?.userId || user?.id || '');
+};
 
-  if (!amount || !rentalRequestId) {
+const createPaymentSession = catchAsync(async (req: Request, res: Response) => {
+  const tenantId = getActorId(req);
+  const { rentalRequestId } = req.body;
+  const frontendUrl = req.headers.origin || process.env.FRONTEND_URL || 'http://localhost:3000';
+
+  if (!rentalRequestId) {
     return res.status(httpStatus.BAD_REQUEST).json({
       success: false,
-      message: 'Amount or RentalRequestId is missing from request body',
+      message: 'rentalRequestId is required',
     });
   }
 
-  const totalAmount = Number(amount) + Number(serviceCharge);
-
-  const result = await PaymentService.createPaymentSession(Number(amount), Number(serviceCharge), frontendUrl, rentalRequestId, totalAmount);
+  const result = await PaymentService.createPaymentSession(tenantId, rentalRequestId, frontendUrl);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -30,18 +32,35 @@ const createPaymentSession = catchAsync(async (req: Request, res: Response) => {
 });
 
 const savePayment = catchAsync(async (req: Request, res: Response) => {
-  const result = await PaymentService.savePayment(req.body);
+  const tenantId = getActorId(req);
+  const sessionId = String(req.body.sessionId || req.body.session_id || '');
+
+  const result = await PaymentService.verifyAndSavePayment(tenantId, sessionId);
 
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
-    message: 'Payment saved and rental status updated to ACTIVE successfully',
+    message: 'Payment verified and rental status updated to ACTIVE successfully',
     data: result,
   });
 });
 
+const handleWebhook = catchAsync(async (req: Request, res: Response) => {
+  const signature = req.headers['stripe-signature'] as string;
+  if (!signature) {
+    return res.status(httpStatus.BAD_REQUEST).json({
+      success: false,
+      message: 'Missing stripe-signature header',
+    });
+  }
+
+  const result = await PaymentService.handleStripeWebhook(req.body as Buffer, signature);
+
+  res.status(httpStatus.OK).json(result);
+});
+
 const getMyPayments = catchAsync(async (req: Request, res: Response) => {
-  const tenantId = (req as any).user.id;
+  const tenantId = getActorId(req);
   const result = await PaymentService.getMyPayments(tenantId);
 
   sendResponse(res, {
@@ -53,7 +72,7 @@ const getMyPayments = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getPaymentById = catchAsync(async (req: Request, res: Response) => {
-  const tenantId = (req as any).user.id;
+  const tenantId = getActorId(req);
   const paymentId = req.params.id as string;
   const result = await PaymentService.getPaymentById(paymentId, tenantId);
 
@@ -65,9 +84,10 @@ const getPaymentById = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-export const PaymentController = { 
-  createPaymentSession, 
+export const PaymentController = {
+  createPaymentSession,
   savePayment,
+  handleWebhook,
   getMyPayments,
-  getPaymentById
+  getPaymentById,
 };

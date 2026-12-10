@@ -8,18 +8,67 @@ type ActorContext = {
 };
 
 const createRentalRequest = async (tenantId: string, payload: any) => {
-  return await prisma.rentalRequest.create({
-    data: {
-      startDate: new Date(payload.startDate),
-      endDate: new Date(payload.endDate),
-      property: {
-        connect: { id: payload.propertyId },
+  const startDate = new Date(payload.startDate);
+  const endDate = new Date(payload.endDate);
+
+  if (
+    Number.isNaN(startDate.getTime()) ||
+    Number.isNaN(endDate.getTime()) ||
+    endDate <= startDate
+  ) {
+    throw Object.assign(
+      new Error('Invalid rental dates: endDate must be after startDate'),
+      { statusCode: httpStatus.BAD_REQUEST }
+    );
+  }
+
+  return await prisma.$transaction(async (tx) => {
+    const property = await tx.property.findUnique({
+      where: { id: payload.propertyId },
+      select: { id: true, isAvailable: true, landlordId: true },
+    });
+
+    if (!property) {
+      throw Object.assign(new Error('Property not found'), {
+        statusCode: httpStatus.NOT_FOUND,
+      });
+    }
+
+    if (property.landlordId === tenantId) {
+      throw Object.assign(new Error('You cannot rent your own property'), {
+        statusCode: httpStatus.BAD_REQUEST,
+      });
+    }
+
+    const overlappingActive = await tx.rentalRequest.findFirst({
+      where: {
+        propertyId: payload.propertyId,
+        status: Status.ACTIVE,
+        startDate: { lt: endDate },
+        endDate: { gt: startDate },
       },
-      tenant: {
-        connect: { id: tenantId },
+    });
+
+    if (overlappingActive) {
+      throw Object.assign(
+        new Error('This property is already booked for the selected dates'),
+        { statusCode: httpStatus.CONFLICT }
+      );
+    }
+
+    return await tx.rentalRequest.create({
+      data: {
+        startDate,
+        endDate,
+        property: {
+          connect: { id: payload.propertyId },
+        },
+        tenant: {
+          connect: { id: tenantId },
+        },
       },
-    },
-    include: { tenant: true, property: true },
+      include: { tenant: true, property: true },
+    });
   });
 };
 
