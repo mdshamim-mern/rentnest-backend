@@ -1,14 +1,12 @@
 import express, { Application, Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import httpStatus from 'http-status';
-import multer from 'multer';
-import path from 'path';
-import fs from 'fs';
 import { ApplicationRoutes } from './routes';
 import globalErrorHandler from './middlewares/globalErrorHandler';
 import { adminDemo } from './middlewares/adminDemo';
 import { auth } from './middlewares/auth';
-import { imageFileFilter, MAX_UPLOAD_SIZE_BYTES } from './middlewares/upload';
+import { upload } from './middlewares/upload';
+import { uploadBufferToCloudinary } from './utils/cloudinary';
 import { PaymentController } from './modules/payment/payment.controller';
 
 const app: Application = express();
@@ -58,40 +56,33 @@ app.use(express.json({ limit: '1mb' }));
 app.use('/api', adminDemo);
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
-const uploadDir = path.join(process.cwd(), 'uploads');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
+app.post(
+  '/api/upload',
+  auth(),
+  upload.single('image'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.file) {
+        return res
+          .status(httpStatus.BAD_REQUEST)
+          .json({ success: false, message: 'No file uploaded' });
+      }
 
-const storage = multer.diskStorage({
-  destination: function (_req, _file, cb) {
-    cb(null, uploadDir);
-  },
-  filename: function (_req, file, cb) {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    cb(null, uniqueSuffix + path.extname(file.originalname));
-  },
-});
+      const uploaded = await uploadBufferToCloudinary(req.file.buffer, 'rentnest/uploads');
 
-const diskUpload = multer({
-  storage,
-  limits: { fileSize: MAX_UPLOAD_SIZE_BYTES },
-  fileFilter: imageFileFilter,
-});
-
-app.use('/uploads', express.static(uploadDir));
-
-app.post('/api/upload', auth(), diskUpload.single('image'), (req: Request, res: Response) => {
-  if (!req.file) {
-    return res.status(httpStatus.BAD_REQUEST).json({ success: false, message: 'No file uploaded' });
+      return res.status(httpStatus.OK).json({
+        success: true,
+        message: 'File uploaded successfully',
+        data: {
+          url: uploaded.secure_url,
+          publicId: uploaded.public_id,
+        },
+      });
+    } catch (error) {
+      return next(error);
+    }
   }
-  const imageUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
-  res.status(httpStatus.OK).json({
-    success: true,
-    message: 'File uploaded successfully',
-    data: { url: imageUrl },
-  });
-});
+);
 
 app.get('/health', (_req: Request, res: Response) => {
   res.status(httpStatus.OK).json({
