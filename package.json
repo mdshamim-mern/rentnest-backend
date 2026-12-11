@@ -7,7 +7,7 @@
     "node": "24.x"
   },
   "scripts": {
-    "start": "node dist/server.js",
+    "start": "node dist/src/server.js",
     "build": "prisma generate && tsc",
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts"
   },
